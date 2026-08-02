@@ -221,11 +221,18 @@ class SimpleClaudeRunner:
         try:
             # Construct Claude Code command
             # Use stdin for prompt to avoid "argument list too long" error
+            # Allowlist instead of upstream's '--disallowed-tools Bash(ps:*)',
+            # which blocks one command and leaves everything else available.
+            # The prompt carries attacker-controlled text (PR diff, title,
+            # author), so a successful injection would otherwise reach a shell.
+            # Read/Glob/Grep are enough: the diff and PR metadata come from the
+            # GitHub API via requests, not from git or a shell.
             cmd = [
                 'claude',
                 '--output-format', 'json',
                 '--model', DEFAULT_CLAUDE_MODEL,
-                '--disallowed-tools', 'Bash(ps:*)'
+                '--allowed-tools', 'Read,Glob,Grep',
+                '--disallowed-tools', 'Bash,Write,Edit,WebFetch,WebSearch'
             ]
             
             # Run Claude Code with retry logic

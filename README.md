@@ -1,5 +1,35 @@
 # Claude Code Security Reviewer
 
+> ## Fork de Maheras-daw — lee esto antes de tocar nada
+>
+> Este fork existe por un solo cambio, en `claudecode/github_action_audit.py`:
+> el modelo se lanza con una lista blanca de herramientas (`Read,Glob,Grep`) en
+> lugar del `--disallowed-tools 'Bash(ps:*)'` del original, que bloquea un único
+> comando y deja disponible todo lo demás.
+>
+> El motivo es que el prompt lleva dentro texto controlado por quien abre el PR
+> —el diff, el título, el nombre del autor— sin delimitar, así que una inyección
+> con éxito llegaría a un shell. Recortar las herramientas no evita la inyección,
+> pero sí reduce lo que puede hacer. Es seguro porque el diff y los metadatos del
+> PR se obtienen de la API de GitHub con `requests`, no por git ni por consola:
+> el modelo solo necesita leer archivos para tener contexto.
+>
+> **Mantenimiento.** Este fork no se actualiza solo. Cuando el repositorio
+> original avance, hay que traer los cambios a mano:
+>
+> ```
+> git remote add upstream https://github.com/anthropics/claude-code-security-review.git
+> git fetch upstream
+> git rebase upstream/main
+> ```
+>
+> El único conflicto esperable está en el bloque `cmd = [...]` de
+> `github_action_audit.py` y en la aserción equivalente de
+> `claudecode/test_claude_runner.py`. Tras rebasar hay que actualizar el hash
+> fijado en `.github/workflows/security.yml` de MaherasSW.
+>
+> Lo demás es idéntico al original; el README que sigue es el suyo.
+
 An AI-powered security review GitHub Action using Claude to analyze code changes for security vulnerabilities. This action provides intelligent, context-aware security analysis for pull requests using Anthropic's Claude Code tool for deep semantic security analysis. See our blog post [here](https://www.anthropic.com/news/automate-security-reviews-with-claude-code) for more details.
 
 ## Features
