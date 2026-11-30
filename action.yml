@@ -73,6 +73,23 @@ runs:
       with:
         python-version: '3.x'
     
+    # ── Por qué la clave se comprueba aquí, antes de tocar la caché (fork MaherasSW) ──
+    # En el original se comprobaba dentro del paso del análisis, después de
+    # guardar en caché la marca de «PR ya revisado». Una ejecución sin clave
+    # fallaba, pero dejaba la marca, y todas las siguientes del mismo PR se
+    # saltaban la revisión y salían en verde sin revisar nada (PR #11 y #12 de
+    # MaherasSW, nov-2026).
+    - name: Comprobar la clave antes de nada
+      if: github.event_name == 'pull_request'
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.claude-api-key }}
+      run: |
+        if [ -z "$ANTHROPIC_API_KEY" ]; then
+          echo "::error::Falta la clave: el input claude-api-key llega vacío (¿existe el secreto con ese nombre exacto?)."
+          exit 1
+        fi
+
     - name: Check ClaudeCode run history
       id: claudecode-history
       if: github.event_name == 'pull_request'
@@ -103,6 +120,9 @@ runs:
           # Check if marker file exists (cache may have been restored from a different SHA)
           if [ "$RUN_EVERY_COMMIT" != "true" ] && [ -f ".claudecode-marker/marker.json" ]; then
             echo "ClaudeCode has already run on PR #$PR_NUMBER (found marker file), forcing disable to avoid false positives"
+            # Fork MaherasSW: un verde sin revisión tiene que decirlo donde se ve,
+            # no sólo en el registro.
+            echo "::notice::Revisión de seguridad OMITIDA: ya se revisó un commit anterior de este PR (run-every-commit=false). Este commit no se ha revisado."
             ENABLE_CLAUDECODE="false"
           elif [ "$RUN_EVERY_COMMIT" == "true" ] && [ -f ".claudecode-marker/marker.json" ]; then
             echo "ClaudeCode has already run on PR #$PR_NUMBER but run-every-commit is enabled, running again"
@@ -146,13 +166,6 @@ runs:
         }
         EOF
         echo "Created ClaudeCode reservation marker for PR #$PR_NUMBER"
-    
-    - name: Save ClaudeCode reservation to cache
-      if: steps.claudecode-check.outputs.enable_claudecode == 'true' && github.event_name == 'pull_request'
-      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0 pinned to commit hash
-      with:
-        path: .claudecode-marker
-        key: claudecode-${{ github.repository_id }}-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
     
     - name: Set up Node.js
       if: steps.claudecode-check.outputs.enable_claudecode == 'true'
@@ -303,8 +316,30 @@ runs:
         fi
         
         echo "::endgroup::"
+
+        # Fork MaherasSW: en el original, un fallo del análisis (resultado vacío,
+        # con error o inexistente) sólo dejaba un aviso y el paso salía en verde
+        # sin haber revisado nada. No se mira la salida del script: también es
+        # distinta de 0 cuando encuentra algo grave, y eso sí es una revisión
+        # hecha (sus hallazgos van en el comentario del PR).
+        if ! jq -e 'type == "object" and has("findings") and (has("error") | not)' claudecode/claudecode-results.json > /dev/null 2>&1; then
+          echo "::error::La revisión de seguridad no ha terminado bien: este commit no se ha revisado. Mira claudecode-error.log en los artefactos."
+          exit 1
+        fi
     
     
+    # ── Por qué la marca se guarda aquí y no al reservar (fork MaherasSW) ──
+    # Guardada antes del análisis, cualquier fallo de éste (clave, API, tiempo)
+    # dejaba el PR marcado como revisado para siempre. Sólo se llega aquí si el
+    # análisis terminó bien, porque el paso anterior falla cuando no. El precio
+    # es que dos ejecuciones simultáneas del mismo PR pueden analizar las dos.
+    - name: Save ClaudeCode reservation to cache
+      if: steps.claudecode-check.outputs.enable_claudecode == 'true' && github.event_name == 'pull_request'
+      uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0 pinned to commit hash
+      with:
+        path: .claudecode-marker
+        key: claudecode-${{ github.repository_id }}-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+
     - name: Upload scan results
       if: always() && inputs.upload-results == 'true'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2 pinned to commit hash
