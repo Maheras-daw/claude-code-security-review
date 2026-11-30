@@ -57,9 +57,13 @@ class ClaudeAPIClient:
             Tuple of (success, error_message)
         """
         try:
-            # Simple test call to verify API access
+            # Simple test call to verify API access.
+            # Fork MaherasSW: con el modelo configurado, no con uno fijo. El
+            # original llamaba a claude-3-5-haiku-20241022, ya retirado: la
+            # llamada daba 404, el filtro de falsos positivos se desactivaba
+            # en silencio y la revisión seguía sin él (nov-2026).
             self.client.messages.create(
-                model="claude-3-5-haiku-20241022",
+                model=self.model,
                 max_tokens=10,
                 messages=[{"role": "user", "content": "Hello"}],
                 timeout=10
